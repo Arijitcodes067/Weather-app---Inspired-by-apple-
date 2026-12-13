@@ -54,10 +54,7 @@ function render() {
   $("date").textContent = dateText(current.time,{day:"numeric",month:"long"});
   document.querySelector(".hero").classList.toggle("night",current.is_day === 0);
   document.querySelector(".hero").classList.toggle("wet",current.weather_code >= 51);
-  const weather = current.weather_code;
-  const effect = weather === 0 && current.is_day ? "sun" : [71,73,75,77,85,86].includes(weather) ? "snow"
-    : weather >= 51 ? "rain" : [1,2,3,45,48].includes(weather) ? "cloud" : "";
-  $("sky-effect").className = effect;
+  renderSky();
   updateBrief();
   $("hours").innerHTML = hourly.time.slice(start,start + 24).map((time,offset) => {
     const i = start + offset;
@@ -253,6 +250,56 @@ function updateBrief() {
     ", with a high of " + temp(daily.temperature_2m_max[0]) + " and a low of " + temp(daily.temperature_2m_min[0]) +
     (Number.isFinite(rain) ? ". Rain chance peaks at " + rain + "%." : ".");
 }
+function renderSky() {
+  const sky = $("sky-effect");
+  const choice = $("effect-mode").value || "live";
+  const code = forecast?.current.weather_code;
+  const isDay = forecast?.current.is_day === 1;
+  const live = code === 0 ? (isDay ? "sun" : "stars") : [71,73,75,77,85,86].includes(code) ? "snow"
+    : code >= 51 ? "rain" : code <= 48 && code > 0 ? "cloud" : "";
+  const effect = choice === "live" ? live : choice;
+  if (sky.className === effect) return;
+  sky.className = effect;
+  const count = {rain:64,snow:38,stars:30,sun:1,cloud:4}[effect] || 0;
+  sky.innerHTML = Array.from({length:count},(_,i) => {
+    const x = (i * 47 + 19) % 101;
+    const y = (i * 29 + 7) % 75;
+    const duration = .7 + (i % 13) * .09;
+    return '<i style="--x:' + x + '%;--y:' + y + '%;--t:' + duration + 's;--delay:-' + i * .17 + 's"></i>';
+  }).join("");
+}
+$("effect-mode").addEventListener("change",renderSky);
+
+function directAnswer(question, outlook) {
+  const q = question.toLowerCase();
+  const {current, daily} = forecast;
+  const chance = daily.precipitation_probability_max[0];
+  const prefix = dataSource === "saved" ? "Saved forecast · " : "";
+  const wet = outlook.find(hour => hour.rain >= 50);
+  const best = outlook.filter(hour => hour.daylight && Number.isFinite(hour.rain)).reduce((lowest,hour) =>
+    !lowest || hour.rain < lowest.rain ? hour : lowest,null);
+  let result;
+  if (/sunset|sunrise|dusk|dawn|sun set|sun rise/.test(q)) {
+    result = "Sunrise is at " + timeText(daily.sunrise[0]) + " and sunset is at " + timeText(daily.sunset[0]) + " local time.";
+  } else if (/rain|umbrella|precip|shower/.test(q)) {
+    result = Number.isFinite(chance) ? "Today's peak rain chance is " + chance + "%." : "Today's rain probability is unavailable.";
+    result += wet ? " The first hour at 50% or higher starts at " + timeText(wet.time) + " (" + wet.rain + "%)." :
+      outlook.some(hour => Number.isFinite(hour.rain)) ? " No hour with a reported probability reaches 50% in the next 24 hours." : "";
+  } else if (/walk|run|outdoor|bike|cycling|picnic|hike|dry/.test(q)) {
+    result = best ? "A daylight hour with the lowest forecast rain chance starts at " + timeText(best.time) +
+      ". Expect " + best.temperature + " and a " + best.rain + "% chance of rain." : "A daylight window is unavailable in the next 24 hours.";
+  } else if (/wind|breez|gust/.test(q)) {
+    const speed = current.wind_speed_10m;
+    result = Number.isFinite(speed) ? "Current wind is " + display(unit === "f" ? speed * .621371 : speed,unit === "f" ? " mph." : " km/h.") : "Current wind speed is unavailable.";
+  } else if (/temp|warm|cold|hot|coat|jacket|feels/.test(q)) {
+    result = "It's " + temp(current.temperature_2m) + " now and feels like " + temp(current.apparent_temperature) +
+      ". Today's high is " + temp(daily.temperature_2m_max[0]) + " and the low is " + temp(daily.temperature_2m_min[0]) + ".";
+  } else {
+    result = "Try asking about rain, the best time for a walk, wind, temperature, sunrise or sunset.";
+  }
+  return prefix + result;
+}
+
 async function askWeather() {
   const question = $("question").value.trim();
   const answer = $("answer");
@@ -269,31 +316,32 @@ async function askWeather() {
     return {time, temperature:temp(hourly.temperature_2m[i]), rain:hourly.precipitation_probability[i],
       conditions:condition(hourly.weather_code[i],hourly.is_day[i] === 1)[1], daylight:hourly.is_day[i] === 1};
   });
-  const dryHours = outlook.filter(hour => hour.daylight && Number.isFinite(hour.rain)).sort((a,b) => a.rain-b.rain);
-  const best = dryHours[0];
-  const fallback = "Forecast summary: " + $("brief").textContent + (best ? " A lower-risk daylight hour starts at " +
-    timeText(best.time) + " (" + best.rain + "% rain chance)." : "");
-  $("ask").disabled = true;
-  answer.textContent = "Checking the forecast…";
+  answer.textContent = directAnswer(question,outlook);
   let session;
+  const model = globalThis.LanguageModel;
+  if (!model) return;
   try {
-    const model = globalThis.LanguageModel;
-    if (!model || await model.availability() === "unavailable") throw new Error("On-device AI unavailable");
+    if (await model.availability() !== "available") return;
     session = await model.create();
     const prompt = "Answer the weather question in up to 75 words using only this forecast. Say when data is missing. Times are local. " +
       "Temperatures are in °" + unit.toUpperCase() + "; rain values are percentages. Data status: " + dataSource +
       ". City: " + city.name + ". Sunset: " + daily.sunset[0] + ". Hourly outlook: " + JSON.stringify(outlook) +
       ". Question: " + question;
     const result = await session.prompt(prompt);
-    if (city === selectedCity) answer.textContent = result;
+    if (city === selectedCity && $("question").value.trim() === question && result?.trim()) answer.textContent = result;
   } catch {
-    if (city === selectedCity) answer.textContent = "On-device AI is unavailable here. " + fallback;
+    // The forecast-based answer is already visible.
   } finally {
     session?.destroy();
-    $("ask").disabled = false;
   }
 }
 $("ask").addEventListener("click", askWeather);
+document.querySelector(".prompts").addEventListener("click", event => {
+  const question = event.target.closest("button[data-question]")?.dataset.question;
+  if (!question) return;
+  $("question").value = question;
+  askWeather();
+});
 $("question").addEventListener("keydown",event => {
   if (event.key === "Enter" && !$("ask").disabled) askWeather();
 });

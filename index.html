@@ -19,6 +19,7 @@
 <div id="sky-effect" aria-hidden="true"></div>
 <div class="hero-content"><p class="eyebrow" id="region"></p><h1 id="city">Shimla</h1><div class="temp" id="temp">—</div><div id="condition" class="condition"></div><div id="range" class="range"></div></div>
 <div class="hero-date"><span id="day"></span><strong id="date"></strong></div>
+<label class="effect-control">Sky effect <select id="effect-mode"><option value="live">Live conditions</option><option value="sun">Preview sun</option><option value="rain">Preview rain</option><option value="snow">Preview snow</option><option value="cloud">Preview clouds</option></select></label>
 </section>
 <div class="update"><div id="status" role="status"></div><button id="refresh" type="button">↻ Refresh</button></div>
 <section class="panel hourly"><div class="section-head"><h2><span aria-hidden="true">◷</span> Hourly forecast</h2><span>Next 24 hours</span></div><div id="hours" tabindex="0" aria-label="Scrollable hourly forecast"></div></section>
@@ -30,8 +31,8 @@
 <div class="section-head"><h2 id="planner-title"><span aria-hidden="true">✦</span> Forecast assistant</h2></div>
 <div class="planner-body"><p id="brief">Load a forecast to see your daily outlook.</p>
 <label for="question">Ask about the next 24 hours</label>
-<div class="ask-row"><input id="question" maxlength="220" placeholder="When is a good time for a walk?"><button id="ask" type="button">Ask AI</button></div>
-<p id="answer" role="status"></p></div>
+<div class="ask-row"><input id="question" maxlength="220" placeholder="When is a good time for a walk?"><button id="ask" type="button">Ask</button></div>
+<div class="prompts"><button type="button" data-question="Will it rain today?">Rain today?</button><button type="button" data-question="When is a good time for a walk?">Best time for a walk?</button><button type="button" data-question="What is the sunset time?">Sunset time?</button></div><p id="answer" role="status"></p></div>
 </section>
 <footer>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a></footer>
 </main>
